@@ -441,5 +441,81 @@ document.getElementById('searchInput').addEventListener('input', function() {
 
 loadProducts();
 </script>
+  <!-- ===== PEMUTAR MUSIK ===== -->
+<style>
+  #musicBtn {
+    position: fixed; right: 16px; bottom: 16px; z-index: 60;
+    width: 52px; height: 52px; border-radius: 50%;
+    background: var(--accent); color: #fff; border: none;
+    font-size: 1.3rem; cursor: pointer; display: none;
+    align-items: center; justify-content: center;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.5), 0 0 0 4px var(--accent-glow);
+  }
+  #musicBtn.show { display: flex; }
+  #musicBtn:active { transform: scale(0.94); }
+  #musicTitle {
+    position: fixed; right: 76px; bottom: 28px; z-index: 60;
+    background: rgba(12,12,12,0.85); border: 1px solid var(--border);
+    color: var(--text); font-size: 0.75rem; padding: 6px 12px;
+    border-radius: 100px; max-width: 55vw;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    display: none;
+  }
+  #musicTitle.show { display: block; }
+</style>
+
+<button id="musicBtn" aria-label="Putar musik">▶</button>
+<div id="musicTitle"></div>
+
+<script>
+(function () {
+  var songs = [], idx = 0;
+  var audio = new Audio();
+  audio.preload = 'none';
+  var btn = document.getElementById('musicBtn');
+  var label = document.getElementById('musicTitle');
+
+  function setSong(i) {
+    idx = i % songs.length;
+    audio.src = songs[idx].url;
+    label.textContent = '🎵 ' + (songs[idx].title || 'Musik');
+  }
+
+  function play() {
+    audio.play().then(function () {
+      btn.textContent = '⏸';
+      label.classList.add('show');
+    }).catch(function () {
+      btn.textContent = '▶';
+    });
+  }
+
+  btn.addEventListener('click', function () {
+    if (!songs.length) return;
+    if (audio.paused) play();
+    else { audio.pause(); btn.textContent = '▶'; label.classList.remove('show'); }
+  });
+
+  audio.addEventListener('ended', function () {
+    setSong(idx + 1);
+    play();
+  });
+
+  audio.addEventListener('error', function () {
+    if (songs.length > 1) { setSong(idx + 1); play(); }
+    else { btn.textContent = '▶'; }
+  });
+
+  fetch('/api/music?t=' + Date.now())
+    .then(function (r) { return r.json(); })
+    .then(function (data) {
+      if (!Array.isArray(data)) return;
+      songs = data.filter(function (s) { return s && s.url && s.active !== false; });
+      if (songs.length) { setSong(0); btn.classList.add('show'); }
+    })
+    .catch(function () {});
+})();
+</script>
+<!-- ===== AKHIR PEMUTAR MUSIK ===== -->
 </body>
 </html>
