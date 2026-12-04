@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Music Library — PickDeals Admin</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, Arial, sans-serif; background: #f5f5f7; color: #1d1d1f; }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 0 0 12px; }
+  .sub { color: #6e6e73; font-size: 14px; margin-bottom: 20px; }
+  .card { background: #fff; border-radius: 14px; padding: 18px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 5px; }
+  input[type=text], input[type=password], input[type=file] { width: 100%; padding: 10px 12px; border: 1px solid #d2d2d7; border-radius: 10px; font-size: 15px; background: #fff; }
+  button { cursor: pointer; border: 0; border-radius: 10px; padding: 10px 16px; font-size: 14px; font-weight: 600; background: #1d1d1f; color: #fff; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button.light { background: #e8e8ed; color: #1d1d1f; }
+  button.danger { background: #fde8e8; color: #c62828; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .msg { font-size: 14px; margin-top: 12px; min-height: 18px; }
+  .msg.err { color: #c62828; }
+  .msg.ok { color: #1b7f3b; }
+  audio { width: 100%; margin-top: 10px; }
+  .song { border-top: 1px solid #ececf0; padding: 14px 0; }
+  .song:first-child { border-top: 0; }
+  .song .t { font-weight: 600; }
+  .song .a { color: #6e6e73; font-size: 13px; }
+  .badge { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 20px; margin-left: 6px; font-weight: 600; }
+  .badge.on { background: #e3f6e8; color: #1b7f3b; }
+  .badge.off { background: #ececf0; color: #6e6e73; }
+  .bar { height: 8px; background: #e8e8ed; border-radius: 8px; overflow: hidden; margin-top: 12px; display: none; }
+  .bar div { height: 100%; width: 0; background: #1d1d1f; transition: width .2s; }
+  .hidden { display: none; }
+  .note { font-size: 12px; color: #6e6e73; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- LOGIN -->
+  <div id="loginBox" class="card">
+    <h1>🎵 Music Library</h1>
+    <div class="sub">Masukkan password admin PickDeals.</div>
+    <label for="pw">Password</label>
+    <input type="password" id="pw" placeholder="Password admin">
+    <div class="row" style="margin-top:14px">
+      <button id="loginBtn">Masuk</button>
+    </div>
+    <div id="loginMsg" class="msg"></div>
+  </div>
+
+  <!-- HALAMAN UTAMA -->
+  <div id="mainBox" class="hidden">
+    <div class="row" style="justify-content:space-between;margin-bottom:16px">
+      <div>
+        <h1>🎵 Music Library</h1>
+        <div class="sub" style="margin:0">PickDeals Admin</div>
+      </div>
+      <div class="row">
+        <a href="/admin.html"><button class="light">← Admin</button></a>
+        <button class="light" id="logoutBtn">Keluar</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>➕ Tambah Lagu Baru</h2>
+      <label for="file">File MP3 *</label>
+      <input type="file" id="file" accept=".mp3,audio/mpeg">
+      <div class="note">Maksimal 20 MB. Hanya unggah musik milik Anda, berlisensi, atau bebas royalti.</div>
+      <audio id="preview" controls class="hidden"></audio>
+
+      <label for="title">Judul Lagu *</label>
+      <input type="text" id="title" placeholder="Contoh: Santai Sore">
+
+      <label for="artist">Nama Artis (opsional)</label>
+      <input type="text" id="artist" placeholder="Contoh: Nama Artis">
+
+      <div class="bar" id="bar"><div id="barFill"></div></div>
+      <div class="row" style="margin-top:14px">
+        <button id="saveBtn">Simpan Lagu</button>
+      </div>
+      <div id="saveMsg" class="msg"></div>
+    </div>
+
+    <div class="card">
+      <h2>Daftar Lagu (<span id="count">0</span>)</h2>
+      <div id="list"></div>
+    </div>
+  </div>
+
+</div>
+
+<script type="module">
+import { upload } from 'https://esm.sh/@vercel/blob@1/client';
+
+const $ = id => document.getElementById(id);
+let password = sessionStorage.getItem('pd_music_pw') || '';
+let songs = [];
+let previewUrl = null;
+
+function setMsg(el, text, type) {
+  el.textContent = text || '';
+  el.className = 'msg' + (type ? ' ' + type : '');
+}
+
+async function checkPassword(pw) {
+  // Kirim data kosong: 401 = password salah, selain itu = password benar
+  const r = await fetch('/api/music', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + pw },
+    body: JSON.stringify({ songs: null })
+  });
+  return r.status !== 401;
+}
+
+async function loadSongs() {
+  const r = await fetch('/api/music', {
+    headers: { 'Authorization': 'Bearer ' + password },
+    cache: 'no-store'
+  });
+  if (!r.ok) throw new Error('Gagal memuat daftar lagu');
+  songs = await r.json();
+  render();
+}
+
+async function saveSongs(list) {
+  const r = await fetch('/api/music', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + password },
+    body: JSON.stringify({ songs: list })
+  });
+  if (!r.ok) {
+    const d = await r.json().catch(() => ({}));
+    throw new Error(d.error || 'Gagal menyimpan');
+  }
+  songs = list;
+  render();
+}
+
+function render() {
+  $('count').textContent = songs.length;
+  const box = $('list');
+  box.innerHTML = '';
+  if (!songs.length) {
+    box.innerHTML = '<div class="sub" style="margin:0">Belum ada lagu.</div>';
+    return;
+  }
+  songs.forEach(s => {
+    const div = document.createElement('div');
+    div.className = 'song';
+
+    const t = document.createElement('div');
+    t.className = 't';
+    t.textContent = s.title;
+    const badge = document.createElement('span');
+    badge.className = 'badge ' + (s.active !== false ? 'on' : 'off');
+    badge.textContent = s.active !== false ? 'Aktif' : 'Nonaktif';
+    t.appendChild(badge);
+
+    const a = document.createElement('div');
+    a.className = 'a';
+    a.textContent = s.artist || 'Tanpa artis';
+
+    const au = document.createElement('audio');
+    au.controls = true;
+    au.preload = 'none';
+    au.src = s.url;
+
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.style.marginTop = '10px';
+
+    const tog = document.createElement('button');
+    tog.className = 'light';
+    tog.textContent = s.active !== false ? 'Nonaktifkan' : 'Aktifkan';
+    tog.onclick = async () => {
+      tog.disabled = true;
+      try {
+        await saveSongs(songs.map(x => x.id === s.id ? { ...x, active: x.active === false } : x));
+      } catch (e) { alert(e.message); tog.disabled = false; }
+    };
+
+    const del = document.createElement('button');
+    del.className = 'danger';
+    del.textContent = 'Hapus';
+    del.onclick = async () => {
+      if (!confirm('Hapus lagu "' + s.title + '"? File MP3-nya juga akan dihapus.')) return;
+      del.disabled = true;
+      try {
+        await saveSongs(songs.filter(x => x.id !== s.id));
+      } catch (e) { alert(e.message); del.disabled = false; }
+    };
+
+    row.append(tog, del);
+    div.append(t, a, au, row);
+    box.appendChild(div);
+  });
+}
+
+function showMain() {
+  $('loginBox').classList.add('hidden');
+  $('mainBox').classList.remove('hidden');
+  loadSongs().catch(e => alert(e.message));
+}
+
+// Login
+$('loginBtn').onclick = async () => {
+  const pw = $('pw').value;
+  if (!pw) return setMsg($('loginMsg'), 'Isi password dulu.', 'err');
+  $('loginBtn').disabled = true;
+  setMsg($('loginMsg'), 'Memeriksa...');
+  try {
+    if (await checkPassword(pw)) {
+      password = pw;
+      sessionStorage.setItem('pd_music_pw', pw);
+      showMain();
+    } else {
+      setMsg($('loginMsg'), 'Password salah!', 'err');
+    }
+  } catch (e) {
+    setMsg($('loginMsg'), 'Tidak bisa terhubung. Coba lagi.', 'err');
+  }
+  $('loginBtn').disabled = false;
+};
+$('pw').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginBtn').click(); });
+
+$('logoutBtn').onclick = () => {
+  sessionStorage.removeItem('pd_music_pw');
+  location.reload();
+};
+
+// Preview sebelum simpan
+$('file').onchange = () => {
+  const f = $('file').files[0];
+  const p = $('preview');
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  if (!f) { p.classList.add('hidden'); return; }
+  previewUrl = URL.createObjectURL(f);
+  p.src = previewUrl;
+  p.classList.remove('hidden');
+  if (!$('title').value) $('title').value = f.name.replace(/\.mp3$/i, '').replace(/[_-]+/g, ' ');
+};
+
+// Simpan lagu
+$('saveBtn').onclick = async () => {
+  const f = $('file').files[0];
+  const title = $('title').value.trim();
+  const artist = $('artist').value.trim();
+  const msg = $('saveMsg');
+
+  if (!f) return setMsg(msg, 'Pilih file MP3 dulu.', 'err');
+  if (!/\.mp3$/i.test(f.name)) return setMsg(msg, 'File harus berformat MP3.', 'err');
+  if (f.size > 20 * 1024 * 1024) return setMsg(msg, 'File terlalu besar (maksimal 20 MB).', 'err');
+  if (!title) return setMsg(msg, 'Isi judul lagu dulu.', 'err');
+
+  $('saveBtn').disabled = true;
+  $('bar').style.display = 'block';
+  $('barFill').style.width = '0%';
+  setMsg(msg, 'Mengunggah... jangan tutup halaman ini.');
+
+  try {
+    const safeName = f.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const blob = await upload('music/' + safeName, f, {
+      access: 'public',
+      handleUploadUrl: '/api/upload',
+      clientPayload: password,
+      contentType: 'audio/mpeg',
+      onUploadProgress: p => { $('barFill').style.width = p.percentage + '%'; }
+    });
+    setMsg(msg, 'Menyimpan ke daftar...');
+    await saveSongs([...songs, {
+      id: String(Date.now()),
+      title,
+      artist,
+      url: blob.url,
+      active: true
+    }]);
+    setMsg(msg, '✅ Lagu berhasil disimpan!', 'ok');
+    $('file').value = '';
+    $('title').value = '';
+    $('artist').value = '';
+    $('preview').classList.add('hidden');
+  } catch (e) {
+    setMsg(msg, 'Gagal: ' + e.message, 'err');
+  }
+  $('saveBtn').disabled = false;
+  setTimeout(() => { $('bar').style.display = 'none'; }, 1000);
+};
+
+// Kalau sudah login sebelumnya di tab ini
+if (password) {
+  checkPassword(password).then(ok => {
+    if (ok) showMain(); else sessionStorage.removeItem('pd_music_pw');
+  }).catch(() => {});
+}
+</script>
+</body>
+</html>
